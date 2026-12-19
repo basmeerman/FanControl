@@ -45,6 +45,10 @@ logger:
   level: INFO
   baud_rate: 115200
 
+# Exposes reset reason + free heap so unexpected restarts can be diagnosed.
+debug:
+  update_interval: 60s
+
 # Native API disabled for this deployment — Home Assistant integration is
 # via MQTT only (see the mqtt: block below). Re-enable by uncommenting and
 # commenting out mqtt: to go back to the encrypted native-API transport.
@@ -59,6 +63,9 @@ ota:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Light-sleep (ESP32 default) delays packets enough to miss MQTT keepalive
+  # replies ("No PING_RESP"). Device is mains-powered, so disable it.
+  power_save_mode: none
   ap:
     # Open captive portal on first boot / on WiFi-config loss.
     ssid: "FanControl-Setup"
@@ -74,6 +81,7 @@ mdns:
 mqtt:
   broker: !secret mqtt_host
   port: 1883
+  keepalive: 30s
   username: !secret mqtt_user
   password: !secret mqtt_password
   topic_prefix: fancontrol
@@ -132,6 +140,11 @@ sensor:
           - lambda: "id(last_sensor_read_ms) = millis();"
       filters:
         - filter_out: nan
+        # 30 s moving average (6 × 5 s) — removes DHT22 jitter so the
+        # on/off hysteresis below is not triggered by sensor noise.
+        - sliding_window_moving_average:
+            window_size: 6
+            send_every: 1
     humidity:
       name: "Humidity"
       id: dht_humidity
@@ -146,7 +159,15 @@ sensor:
     id: fan_speed_pct
     unit_of_measurement: "%"
     accuracy_decimals: 0
-    update_interval: 1s
+    # Aligned with the DHT22 interval; mode/switch/demand changes force an
+    # immediate update via component.update.
+    update_interval: 5s
+    # Publish (and re-apply PWM) only on a ≥1 % change, plus a 60 s heartbeat,
+    # to keep MQTT traffic down. The LEDC output holds its level in between.
+    filters:
+      - or:
+          - delta: 1.0
+          - heartbeat: 60s
     lambda: |-
       const float t = id(dht_temperature).state;
 
@@ -163,7 +184,10 @@ sensor:
         return m;
       }
 
-      // Auto mode: temperature-driven curve (clamped to Fan Min %).
+      // Auto mode: fan off unless Fan Demand (hysteresis + min state time) is on.
+      if (!id(fan_demand).has_state() || !id(fan_demand).state) return 0.0f;
+
+      // Fan running: temperature-driven curve (clamped to Fan Min %).
       const float ts[5] = { ${curve_t0}, ${curve_t1}, ${curve_t2}, ${curve_t3}, ${curve_t4} };
       const float ps[5] = { ${curve_p0}, ${curve_p1}, ${curve_p2}, ${curve_p3}, ${curve_p4} };
 
@@ -209,6 +233,15 @@ sensor:
     name: "WiFi Signal"
     update_interval: 60s
 
+  - platform: debug
+    free:
+      name: "Free Heap"
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Reset Reason"
+
 # -------- Binary sensors (alarms) --------
 
 binary_sensor:
@@ -230,6 +263,29 @@ binary_sensor:
     lambda: |-
       if (id(last_sensor_read_ms) == 0) return {};
       return (millis() - id(last_sensor_read_ms)) > 60000;
+
+  # Auto-mode on/off demand with hysteresis: on at ≥ start + hyst/2, off at
+  # ≤ start − hyst/2, unchanged inside the band. The delayed_on_off filter
+  # then enforces a minimum time in each state (skipped for the first value
+  # after boot so a hot room is ventilated immediately).
+  - platform: template
+    name: "Fan Demand"
+    id: fan_demand
+    device_class: running
+    lambda: |-
+      const float t = id(dht_temperature).state;
+      if (std::isnan(t)) return {};
+      const float start = id(fan_start_temp).state;
+      const float half  = id(fan_hysteresis).state / 2.0f;
+      if (t >= start + half) return true;
+      if (t <= start - half) return false;
+      return {};
+    filters:
+      - delayed_on_off: !lambda |-
+          if (!id(fan_demand).has_state()) return 0;
+          return (uint32_t) (id(fan_min_state_time).state * 60000.0f);
+    on_state:
+      - component.update: fan_speed_pct
 
 # -------- Operating mode + manual controls --------
 
@@ -298,6 +354,51 @@ number:
     step: 1
     unit_of_measurement: "°C"
     initial_value: 35
+    restore_value: true
+    optimistic: true
+    mode: box
+
+  - platform: template
+    name: "Fan Start Temperature"
+    id: fan_start_temp
+    web_server:
+      sorting_group_id: group_auto
+      sorting_weight: 1
+    min_value: 10
+    max_value: 40
+    step: 0.5
+    unit_of_measurement: "°C"
+    initial_value: 20
+    restore_value: true
+    optimistic: true
+    mode: box
+
+  - platform: template
+    name: "Fan Hysteresis"
+    id: fan_hysteresis
+    web_server:
+      sorting_group_id: group_auto
+      sorting_weight: 2
+    min_value: 0.2
+    max_value: 5
+    step: 0.1
+    unit_of_measurement: "°C"
+    initial_value: 1.0
+    restore_value: true
+    optimistic: true
+    mode: box
+
+  - platform: template
+    name: "Fan Min State Time"
+    id: fan_min_state_time
+    web_server:
+      sorting_group_id: group_auto
+      sorting_weight: 3
+    min_value: 0
+    max_value: 60
+    step: 1
+    unit_of_measurement: "min"
+    initial_value: 5
     restore_value: true
     optimistic: true
     mode: box
