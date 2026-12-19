@@ -33,6 +33,9 @@ Release notes for each tagged version are extracted from this file by the
 ### Fixed
 - Read `Operating Mode` via `current_option()` instead of the removed
   `select.state` member (build broke on ESPHome ≥ 2026.7.0).
+- CI size gate, artifact upload and release packaging locate firmware
+  images by name, since ESPHome 2026.12 no longer writes them under
+  `.pioenvs/` (size gate failed with "No firmware.bin found").
 - **Operating modes (Auto / Manual).** New `Operating Mode` select switches
   between the existing temperature-driven curve (**Auto**) and a new **Manual**
   mode with a `Manual Fan` on/off switch and a `Manual Fan Speed` (0–100 %)

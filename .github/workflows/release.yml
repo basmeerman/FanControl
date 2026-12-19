@@ -44,9 +44,12 @@ jobs:
         run: |
           VER=${{ steps.version.outputs.VERSION }}
           mkdir -p release
-          cp .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.bin         release/FanControl-${VER}.bin
-          cp .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.ota.bin     release/FanControl-${VER}.ota.bin
-          cp .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.factory.bin release/FanControl-${VER}.factory.bin
+          # Build output location differs between ESPHome versions (.pioenvs/ vs build/).
+          fw() { find .esphome/build/fancontrol -name "$1" -type f | head -1; }
+          cp "$(fw firmware.ota.bin)"     release/FanControl-${VER}.ota.bin
+          cp "$(fw firmware.factory.bin)" release/FanControl-${VER}.factory.bin
+          APP="$(fw firmware.bin)"; [ -n "$APP" ] || APP="$(fw firmware.ota.bin)"
+          cp "$APP"                        release/FanControl-${VER}.bin
           cd release
           sha256sum FanControl-${VER}.bin         > FanControl-${VER}.bin.sha256
           sha256sum FanControl-${VER}.ota.bin     > FanControl-${VER}.ota.bin.sha256
