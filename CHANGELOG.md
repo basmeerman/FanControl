@@ -11,6 +11,31 @@ Release notes for each tagged version are extracted from this file by the
 ## [Unreleased]
 
 ### Added
+- **Auto-mode on/off with hysteresis.** New `Fan Demand` binary sensor stops
+  the fan in Auto mode below the start temperature instead of running the
+  curve's 10 % floor forever. Fan turns on at ≥ `Fan Start Temperature` +
+  `Fan Hysteresis`/2 and off at ≤ start − hysteresis/2 (defaults 20.0 °C /
+  1.0 °C → on 20.5 °C, off 19.5 °C), and must stay in each state for at least
+  `Fan Min State Time` (default 5 min; skipped for the first decision after
+  boot). All three are runtime-tunable, persisted `number`s. NaN / sensor-stall
+  failsafes (→ 100 %) are unchanged and still override everything.
+- **Diagnostics.** `Reset Reason` text sensor and `Free Heap` sensor (ESPHome
+  `debug:` component) to diagnose unexpected restarts.
+
+### Changed
+- Temperature is smoothed with a 30 s moving average (6 × 5 s) so DHT22 jitter
+  cannot toggle the fan.
+- `Fan Speed` evaluates every 5 s (was 1 s) and publishes only on a ≥ 1 %
+  change plus a 60 s heartbeat — cuts MQTT traffic from ~3600 msg/h.
+- WiFi `power_save_mode: none` and MQTT `keepalive: 30s` to stop
+  `No PING_RESP, disconnected` drops.
+
+### Fixed
+- Read `Operating Mode` via `current_option()` instead of the removed
+  `select.state` member (build broke on ESPHome ≥ 2026.7.0).
+- CI size gate, artifact upload and release packaging locate firmware
+  images by name, since ESPHome 2026.12 no longer writes them under
+  `.pioenvs/` (size gate failed with "No firmware.bin found").
 - **Operating modes (Auto / Manual).** New `Operating Mode` select switches
   between the existing temperature-driven curve (**Auto**) and a new **Manual**
   mode with a `Manual Fan` on/off switch and a `Manual Fan Speed` (0–100 %)

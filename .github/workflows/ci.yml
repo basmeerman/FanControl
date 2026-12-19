@@ -36,9 +36,11 @@ jobs:
 
       - name: Firmware size gate (<= 1.5 MB)
         run: |
-          FW=$(find . -path './.esphome/build/*/firmware.bin' -type f | head -1)
+          # The OTA image is the app image (same size as firmware.bin). Its
+          # location differs between ESPHome versions (.pioenvs/ vs build/).
+          FW=$(find .esphome/build -name 'firmware.ota.bin' -type f | head -1)
           if [ -z "$FW" ]; then
-            echo "No firmware.bin found — build step likely failed."
+            echo "No firmware.ota.bin found — build step likely failed."
             exit 1
           fi
           SIZE=$(stat -c%s "$FW")
@@ -53,8 +55,8 @@ jobs:
         with:
           name: fancontrol-${{ github.sha }}
           path: |
-            .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.bin
-            .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.ota.bin
-            .esphome/build/fancontrol/.pioenvs/fancontrol/firmware.factory.bin
+            .esphome/build/fancontrol/**/firmware.bin
+            .esphome/build/fancontrol/**/firmware.ota.bin
+            .esphome/build/fancontrol/**/firmware.factory.bin
           retention-days: 30
           if-no-files-found: warn
