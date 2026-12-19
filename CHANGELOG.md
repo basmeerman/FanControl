@@ -29,6 +29,10 @@ Release notes for each tagged version are extracted from this file by the
   change plus a 60 s heartbeat — cuts MQTT traffic from ~3600 msg/h.
 - WiFi `power_save_mode: none` and MQTT `keepalive: 30s` to stop
   `No PING_RESP, disconnected` drops.
+
+### Fixed
+- Read `Operating Mode` via `current_option()` instead of the removed
+  `select.state` member (build broke on ESPHome ≥ 2026.7.0).
 - **Operating modes (Auto / Manual).** New `Operating Mode` select switches
   between the existing temperature-driven curve (**Auto**) and a new **Manual**
   mode with a `Manual Fan` on/off switch and a `Manual Fan Speed` (0–100 %)

@@ -176,7 +176,7 @@ sensor:
       if (id(alarm_sensor_stall).state) return 100.0f;  // SW watchdog stall → failsafe
 
       // Manual mode: user-controlled on/off + speed. Off forces 0 %.
-      if (id(operating_mode).state == "Manual") {
+      if (id(operating_mode).current_option() == "Manual") {
         if (!id(manual_fan_switch).state) return 0.0f;
         float m = id(manual_fan_speed).state;
         if (m < 0.0f)   m = 0.0f;
